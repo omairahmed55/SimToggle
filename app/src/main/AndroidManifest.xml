@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.MODIFY_PHONE_STATE"
-        tools:ignore="ProtectedPermissions" xmlns:tools="http://schemas.android.com/tools" />
+        tools:ignore="ProtectedPermissions" />
+
+    <queries>
+        <package android:name="com.android.settings" />
+    </queries>
 
     <application android:label="SIM Toggle" android:theme="@android:style/Theme.DeviceDefault.Light">
 
@@ -15,7 +21,6 @@
 
         <activity android:name=".SimDialogActivity"
             android:exported="false"
-            android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.Alert"
             android:excludeFromRecents="true" />
 
         <service android:name=".SimTileService"
