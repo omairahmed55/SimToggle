@@ -1,54 +1,58 @@
 package com.example.simtoggle
 
-import android.Manifest
-import android.app.Activity
+import android.app.AlertDialog
+import android.app.PendingIntent
+import android.content.Context
+import android.content.ContextThemeWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Bundle
+import android.os.Build
 import android.provider.Settings
+import android.service.quicksettings.Tile
+import android.service.quicksettings.TileService
 import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
 import android.widget.LinearLayout
 import android.widget.Switch
-import android.widget.TextView
 import android.widget.Toast
 
-class SimDialogActivity : Activity() {
+class SimTileService : TileService() {
 
-    private val prefs by lazy { getSharedPreferences("sim_prefs", MODE_PRIVATE) }
+    private val prefs by lazy { getSharedPreferences("sim_prefs", Context.MODE_PRIVATE) }
 
-    // Names hidden from the list. STC is hidden by default.
-    private fun hiddenNames(): Set<String> =
-        prefs.getStringSet("hidden", setOf("STC")) ?: setOf("STC")
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), 1)
-        } else build()
+    override fun onStartListening() {
+        qsTile?.apply {
+            state = Tile.STATE_INACTIVE
+            label = "SIM Toggle"
+            updateTile()
+        }
     }
 
-    override fun onRequestPermissionsResult(code: Int, p: Array<out String>, r: IntArray) {
-        if (r.firstOrNull() == PackageManager.PERMISSION_GRANTED) build() else finish()
+    override fun onClick() {
+        if (checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            // First time only: open the app screen to ask for permission
+            launch(Intent(this, SimDialogActivity::class.java), 0)
+            return
+        }
+        showDialog(buildDialog())
     }
 
-    private fun build() {
+    private fun buildDialog(): AlertDialog {
+        val ctx = ContextThemeWrapper(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
         val sm = getSystemService(SubscriptionManager::class.java)
-        val hidden = hiddenNames()
+        val hidden = prefs.getStringSet("hidden", setOf("STC")) ?: setOf("STC")
         val subs = allSubs(sm).filter { (it.displayName?.toString() ?: "") !in hidden }
 
-        val root = LinearLayout(this).apply {
+        val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(64, 48, 64, 32)
+            setPadding(64, 24, 64, 8)
         }
-        root.addView(TextView(this).apply { text = "SIM cards"; textSize = 20f })
 
-        if (subs.isEmpty()) {
-            root.addView(TextView(this).apply { text = "No SIMs found"; setPadding(0, 32, 0, 0) })
-        }
         subs.forEach { info ->
             val name = info.displayName?.toString() ?: "SIM"
-            val sw = Switch(this).apply {
+            val sw = Switch(ctx).apply {
                 text = name
                 textSize = 16f
                 setPadding(0, 32, 0, 32)
@@ -57,7 +61,6 @@ class SimDialogActivity : Activity() {
             sw.setOnLongClickListener {
                 prefs.edit().putStringSet("hidden", hidden + name).apply()
                 Toast.makeText(this, "$name hidden", Toast.LENGTH_SHORT).show()
-                finish()
                 true
             }
             sw.setOnCheckedChangeListener { btn, checked ->
@@ -69,26 +72,37 @@ class SimDialogActivity : Activity() {
                         "Android blocks this. Use the \"Use this SIM\" switch on this page.",
                         Toast.LENGTH_LONG
                     ).show()
-                    openSimPage(info.subscriptionId)
-                    finish()
+                    launch(simPageIntent(info.subscriptionId), info.subscriptionId)
                 }
             }
             root.addView(sw)
         }
-        setContentView(root)
+
+        return AlertDialog.Builder(ctx)
+            .setTitle("SIM cards")
+            .setView(root)
+            .setPositiveButton("Close", null)
+            .create()
     }
 
-    private fun openSimPage(subId: Int) {
-        val intent = Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS).apply {
-            putExtra("android.provider.extra.SUB_ID", subId)
-            putExtra("sub_id", subId)
-            putExtra("subscription", subId)
-            putExtra("android.telephony.extra.SUBSCRIPTION_INDEX", subId)
-        }
-        try {
-            startActivity(intent)
-        } catch (t: Throwable) {
-            startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+    private fun simPageIntent(subId: Int) = Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS).apply {
+        putExtra("android.provider.extra.SUB_ID", subId)
+        putExtra("sub_id", subId)
+        putExtra("subscription", subId)
+        putExtra("android.telephony.extra.SUBSCRIPTION_INDEX", subId)
+    }
+
+    private fun launch(intent: Intent, requestCode: Int) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (Build.VERSION.SDK_INT >= 34) {
+            val pi = PendingIntent.getActivity(
+                this, requestCode, intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            startActivityAndCollapse(pi)
+        } else {
+            @Suppress("DEPRECATION")
+            startActivityAndCollapse(intent)
         }
     }
 
