@@ -15,6 +15,12 @@ import android.widget.Toast
 
 class SimDialogActivity : Activity() {
 
+    private val prefs by lazy { getSharedPreferences("sim_prefs", MODE_PRIVATE) }
+
+    // Names hidden from the list. STC is hidden by default.
+    private fun hiddenNames(): Set<String> =
+        prefs.getStringSet("hidden", setOf("STC")) ?: setOf("STC")
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
@@ -28,7 +34,8 @@ class SimDialogActivity : Activity() {
 
     private fun build() {
         val sm = getSystemService(SubscriptionManager::class.java)
-        val subs = allSubs(sm)
+        val hidden = hiddenNames()
+        val subs = allSubs(sm).filter { (it.displayName?.toString() ?: "") !in hidden }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -40,11 +47,18 @@ class SimDialogActivity : Activity() {
             root.addView(TextView(this).apply { text = "No SIMs found"; setPadding(0, 32, 0, 0) })
         }
         subs.forEach { info ->
+            val name = info.displayName?.toString() ?: "SIM"
             val sw = Switch(this).apply {
-                text = info.displayName?.toString() ?: "SIM"
+                text = name
                 textSize = 16f
                 setPadding(0, 32, 0, 32)
                 isChecked = isOn(info)
+            }
+            sw.setOnLongClickListener {
+                prefs.edit().putStringSet("hidden", hidden + name).apply()
+                Toast.makeText(this, "$name hidden", Toast.LENGTH_SHORT).show()
+                finish()
+                true
             }
             sw.setOnCheckedChangeListener { btn, checked ->
                 if (!setSim(sm, info.subscriptionId, checked)) {
