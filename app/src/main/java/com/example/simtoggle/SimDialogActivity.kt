@@ -41,7 +41,7 @@ class SimDialogActivity : Activity() {
         }
         subs.forEach { info ->
             val sw = Switch(this).apply {
-                text = "SIM ${info.simSlotIndex + 1}: ${info.displayName}"
+                text = info.displayName?.toString() ?: "SIM"
                 textSize = 16f
                 setPadding(0, 32, 0, 32)
                 isChecked = isOn(info)
@@ -52,16 +52,30 @@ class SimDialogActivity : Activity() {
                     sw.isChecked = !checked
                     Toast.makeText(
                         this,
-                        "Android blocks this. Opening SIM settings…",
+                        "Android blocks this. Use the \"Use this SIM\" switch on this page.",
                         Toast.LENGTH_LONG
                     ).show()
-                    startActivity(Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS))
+                    openSimPage(info.subscriptionId)
                     finish()
                 }
             }
             root.addView(sw)
         }
         setContentView(root)
+    }
+
+    private fun openSimPage(subId: Int) {
+        val intent = Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS).apply {
+            putExtra("android.provider.extra.SUB_ID", subId)
+            putExtra("sub_id", subId)
+            putExtra("subscription", subId)
+            putExtra("android.telephony.extra.SUBSCRIPTION_INDEX", subId)
+        }
+        try {
+            startActivity(intent)
+        } catch (t: Throwable) {
+            startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+        }
     }
 
     @Suppress("UNCHECKED_CAST")
